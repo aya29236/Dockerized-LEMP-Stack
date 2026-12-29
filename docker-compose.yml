@@ -1,0 +1,81 @@
+# Mini-projet : Déploiement dockerisé de WordPress (architecture LAMP/LEMP)
+# Linux (conteneurs) + Nginx + MariaDB + PHP 8.3 (FPM)
+# Tous les services sont construits à partir de nos propres Dockerfiles.
+
+services:
+
+  # ---------- Base de données ----------
+  db:
+    build:
+      context: ./mariadb
+    image: wplamp/mariadb:1.0
+    container_name: wp_db
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+      MARIADB_DATABASE: ${DB_NAME}
+      MARIADB_USER: ${DB_USER}
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - db_data:/var/lib/mysql          # données persistantes de la base
+    networks:
+      wp_net:
+        ipv4_address: 172.28.0.10
+    # Aucun port publié : la base n'est joignable que depuis le réseau wp_net
+
+  # ---------- WordPress (PHP-FPM 8.3) ----------
+  wordpress:
+    build:
+      context: ./wordpress
+    image: wplamp/wordpress:1.0
+    container_name: wp_app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      WORDPRESS_DB_HOST: db:3306
+      WORDPRESS_DB_NAME: ${DB_NAME}
+      WORDPRESS_DB_USER: ${DB_USER}
+      WORDPRESS_DB_PASSWORD: ${DB_PASSWORD}
+      WORDPRESS_TABLE_PREFIX: ${WP_TABLE_PREFIX}
+    volumes:
+      - wp_data:/var/www/html           # fichiers WordPress (thèmes, plugins, uploads)
+    networks:
+      wp_net:
+        ipv4_address: 172.28.0.20
+
+  # ---------- Serveur web (Nginx) ----------
+  web:
+    build:
+      context: ./nginx
+    image: wplamp/nginx:1.0
+    container_name: wp_web
+    restart: unless-stopped
+    depends_on:
+      wordpress:
+        condition: service_healthy
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+    volumes:
+      - wp_data:/var/www/html:ro        # mêmes fichiers, en lecture seule
+    networks:
+      wp_net:
+        ipv4_address: 172.28.0.30
+
+# ---------- Réseau dédié ----------
+networks:
+  wp_net:
+    name: wp_net
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
+          gateway: 172.28.0.1
+
+# ---------- Volumes persistants ----------
+volumes:
+  db_data:
+    name: wp_db_data
+  wp_data:
+    name: wp_app_data

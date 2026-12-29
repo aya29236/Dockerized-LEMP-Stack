@@ -1,0 +1,34 @@
+name: CI - Docker WordPress Stack
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  validate-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Create .env from .env.example
+        run: cp .env.example .env
+
+      - name: Validate docker-compose.yml
+        run: docker compose config -q
+
+      - name: Run integration and persistence tests
+        run: |
+          chmod +x tests/test.sh
+          ./tests/test.sh
+
+      - name: Dump logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Clean up containers and volumes
+        if: always()
+        run: docker compose down -v
